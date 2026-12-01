@@ -1,0 +1,206 @@
+// Package dify adapts self-hosted or cloud Dify apps (chat, agent, chatflow,
+// workflow, completion) to the gateway.
+//
+// Capability options:
+//
+//	mode:        chat (default; also agent and chatflow apps) | workflow | completion
+//	api_key_env: name of the environment variable holding the Dify app API key
+package dify
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/Ricardozm2020/wayport/internal/adapter"
+	"github.com/Ricardozm2020/wayport/internal/catalog"
+)
+
+// Adapter calls the Dify app API.
+type Adapter struct {
+	Client *http.Client
+}
+
+// New returns a Dify adapter using http.DefaultClient.
+func New() *Adapter { return &Adapter{Client: http.DefaultClient} }
+
+// Name implements adapter.Adapter.
+func (a *Adapter) Name() string { return "dify" }
+
+type usageMeta struct {
+	Usage adapter.Usage `json:"usage"`
+}
+
+type chatResponse struct {
+	Answer         string    `json:"answer"`
+	ConversationID string    `json:"conversation_id"`
+	Metadata       usageMeta `json:"metadata"`
+}
+
+type workflowResponse struct {
+	Data struct {
+		Status  string         `json:"status"`
+		Outputs map[string]any `json:"outputs"`
+		Error   string         `json:"error"`
+	} `json:"data"`
+}
+
+func mode(cp catalog.Capability) string {
+	if m := cp.Options["mode"]; m != "" {
+		return m
+	}
+	return "chat"
+}
+
+func (a *Adapter) build(ctx context.Context, cp catalog.Capability, req adapter.Request, responseMode string) (*http.Request, error) {
+	inputs := req.Inputs
+	if inputs == nil {
+		inputs = map[string]any{}
+	}
+	user := req.User
+	if user == "" {
+		user = "wayport"
+	}
+	body := map[string]any{"inputs": inputs, "response_mode": responseMode, "user": user}
+	var path string
+	switch mode(cp) {
+	case "chat":
+		path = "/chat-messages"
+		body["query"] = adapter.LastUserMessage(req.Messages)
+		if req.SessionID != "" {
+			body["conversation_id"] = req.SessionID
+		}
+	case "completion":
+		path = "/completion-messages"
+		if q := adapter.LastUserMessage(req.Messages); q != "" {
+			if _, ok := inputs["query"]; !ok {
+				inputs["query"] = q
+			}
+		}
+	case "workflow":
+		path = "/workflows/run"
+	default:
+		return nil, fmt.Errorf("dify: unknown mode %q", mode(cp))
+	}
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(cp.Endpoint, "/")+path, bytes.NewReader(buf))
+	if err != nil {
+		return nil, err
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	if env := cp.Options["api_key_env"]; env != "" {
+		hr.Header.Set("Authorization", "Bearer "+os.Getenv(env))
+	}
+	return hr, nil
+}
+
+func (a *Adapter) do(hr *http.Request) (*http.Response, error) {
+	resp, err := a.Client.Do(hr)
+	if err != nil {
+		return nil, fmt.Errorf("dify: %w", err)
+	}
+	if resp.StatusCode >= 300 {
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf("dify: upstream status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	return resp, nil
+}
+
+// Invoke implements adapter.Adapter.
+func (a *Adapter) Invoke(ctx context.Context, cp catalog.Capability, req adapter.Request) (*adapter.Response, error) {
+	hr, err := a.build(ctx, cp, req, "blocking")
+	if err != nil {
+		return nil, err
+	}
+	resp, err := a.do(hr)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if mode(cp) == "workflow" {
+		var wr workflowResponse
+		if err := json.NewDecoder(resp.Body).Decode(&wr); err != nil {
+			return nil, fmt.Errorf("dify: decode workflow response: %w", err)
+		}
+		if wr.Data.Status != "" && wr.Data.Status != "succeeded" {
+			return nil, fmt.Errorf("dify: workflow %s: %s", wr.Data.Status, wr.Data.Error)
+		}
+		text := ""
+		if t, ok := wr.Data.Outputs["text"].(string); ok {
+			text = t
+		} else if len(wr.Data.Outputs) > 0 {
+			b, _ := json.Marshal(wr.Data.Outputs)
+			text = string(b)
+		}
+		return &adapter.Response{Text: text, Outputs: wr.Data.Outputs}, nil
+	}
+	var cr chatResponse
+	if err := json.NewDecoder(resp.Body).Decode(&cr); err != nil {
+		return nil, fmt.Errorf("dify: decode response: %w", err)
+	}
+	return &adapter.Response{Text: cr.Answer, UpstreamSessionID: cr.ConversationID, Usage: cr.Metadata.Usage}, nil
+}
+
+// Stream implements adapter.Adapter for chat and completion apps.
+func (a *Adapter) Stream(ctx context.Context, cp catalog.Capability, req adapter.Request) (<-chan adapter.Chunk, error) {
+	if mode(cp) == "workflow" {
+		return adapter.StreamFromInvoke(ctx, a, cp, req)
+	}
+	hr, err := a.build(ctx, cp, req, "streaming")
+	if err != nil {
+		return nil, err
+	}
+	resp, err := a.do(hr)
+	if err != nil {
+		return nil, err
+	}
+	ch := make(chan adapter.Chunk)
+	go func() {
+		defer close(ch)
+		defer resp.Body.Close()
+		done := false
+		err := adapter.ReadSSE(resp.Body, func(ev adapter.SSEEvent) bool {
+			var payload struct {
+				Event    string    `json:"event"`
+				Answer   string    `json:"answer"`
+				Message  string    `json:"message"`
+				Metadata usageMeta `json:"metadata"`
+			}
+			if json.Unmarshal([]byte(ev.Data), &payload) != nil {
+				return true
+			}
+			switch payload.Event {
+			case "message", "agent_message":
+				if payload.Answer != "" && !adapter.Send(ctx, ch, adapter.Chunk{Delta: payload.Answer}) {
+					done = true
+					return false
+				}
+			case "message_end":
+				u := payload.Metadata.Usage
+				adapter.Send(ctx, ch, adapter.Chunk{Done: true, Usage: &u})
+				done = true
+				return false
+			case "error":
+				adapter.Send(ctx, ch, adapter.Chunk{Err: fmt.Errorf("dify: %s", payload.Message)})
+				done = true
+				return false
+			}
+			return true
+		})
+		if err != nil {
+			adapter.Send(ctx, ch, adapter.Chunk{Err: err})
+		} else if !done {
+			adapter.Send(ctx, ch, adapter.Chunk{Done: true})
+		}
+	}()
+	return ch, nil
+}

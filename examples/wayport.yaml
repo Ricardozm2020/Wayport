@@ -1,0 +1,61 @@
+# Example Wayport config. Values like ${VAR} are expanded from the environment.
+listen: ":8080"
+public_url: "http://localhost:8080"
+admin_key_env: WAYPORT_ADMIN_KEY
+
+capabilities:
+  # A chat / agent / chatflow app on a self-hosted Dify.
+  - id: contract-review
+    name: Contract review
+    description: Reviews a contract and lists risky clauses.
+    owner: legal-tech
+    tags: [legal, review]
+    adapter: dify
+    endpoint: http://dify.internal/v1
+    options:
+      api_key_env: DIFY_CONTRACT_APP_KEY
+
+  # A Dify workflow app with structured inputs.
+  - id: weekly-report
+    name: Weekly report
+    description: Builds a weekly sales report for a region.
+    adapter: dify
+    endpoint: http://dify.internal/v1
+    options:
+      mode: workflow
+      api_key_env: DIFY_REPORT_APP_KEY
+    input_schema:
+      type: object
+      required: [region]
+      properties:
+        region: { type: string }
+
+  # An in-house agent engine that speaks plain HTTP + SSE.
+  - id: ticket-triage
+    name: Ticket triage
+    description: Classifies support tickets and drafts a first reply.
+    adapter: http-sse
+    endpoint: http://triage-agent.internal
+    options:
+      path: /api/run
+      query_field: prompt
+      response_field: data.reply
+      stream: "true"
+      delta_field: delta
+
+  # An agent that already speaks A2A (adapter not implemented yet).
+  - id: travel-planner
+    name: Travel planner
+    adapter: a2a
+    endpoint: http://travel-agent.internal
+
+consumers:
+  - id: demo-app
+    name: Demo app
+    key_env: WAYPORT_DEMO_KEY
+    rate_limit_per_minute: 60
+  - id: hr-portal
+    name: HR portal
+    # sha256 of the key; generate with: printf %s "$KEY" | sha256sum
+    key_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    capabilities: [contract-review]

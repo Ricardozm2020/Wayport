@@ -1,0 +1,8 @@
+/bin/
+/dist/
+*.test
+*.out
+coverage.*
+.env
+wayport.yaml
+!examples/wayport.yaml
