@@ -196,3 +196,49 @@ func TestAdminUsage(t *testing.T) {
 		t.Fatalf("usage = %v", m)
 	}
 }
+
+func TestAdminEndpoints(t *testing.T) {
+	ts, _ := newTestServer(t)
+	do(t, "POST", ts.URL+"/v1/capabilities/summarize/invoke", "k-app", `{}`)
+	do(t, "POST", ts.URL+"/v1/capabilities/later/invoke", "k-app", `{}`)
+
+	m := decode(t, do(t, "GET", ts.URL+"/admin/capabilities?since=1h", "admin", ""))
+	caps := m["data"].([]any)
+	if len(caps) != 3 {
+		t.Fatalf("capabilities = %d", len(caps))
+	}
+	for _, c := range caps {
+		c := c.(map[string]any)
+		if c["id"] == "summarize" && c["stats"].(map[string]any)["calls"].(float64) != 1 {
+			t.Fatalf("summarize stats = %v", c["stats"])
+		}
+	}
+	m = decode(t, do(t, "GET", ts.URL+"/admin/consumers", "admin", ""))
+	c := m["data"].([]any)[0].(map[string]any)
+	if c["key_fingerprint"] != keys.Hash("k-app")[:8] || c["stats"].(map[string]any)["calls"].(float64) != 2 {
+		t.Fatalf("consumer = %v", c)
+	}
+	if _, leaked := c["key_sha256"]; leaked {
+		t.Fatal("key hash must not be exposed")
+	}
+	m = decode(t, do(t, "GET", ts.URL+"/admin/usage/timeseries?since=1h", "admin", ""))
+	total := 0.0
+	for _, b := range m["data"].([]any) {
+		total += b.(map[string]any)["calls"].(float64)
+	}
+	if total != 2 || m["bucket_seconds"].(float64) != 300 {
+		t.Fatalf("timeseries = %v", m)
+	}
+	m = decode(t, do(t, "GET", ts.URL+"/admin/calls?limit=1", "admin", ""))
+	calls := m["data"].([]any)
+	if len(calls) != 1 || calls[0].(map[string]any)["capability"] != "later" {
+		t.Fatalf("calls = %v", calls)
+	}
+	m = decode(t, do(t, "GET", ts.URL+"/admin/info", "admin", ""))
+	if m["capabilities"].(float64) != 3 {
+		t.Fatalf("info = %v", m)
+	}
+	if r := do(t, "GET", ts.URL+"/admin/usage/timeseries?since=nope", "admin", ""); r.StatusCode != 400 {
+		t.Fatalf("bad since: %d", r.StatusCode)
+	}
+}

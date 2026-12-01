@@ -131,3 +131,19 @@ func (s *Store) Authorize(key, capID string) (Consumer, error) {
 	}
 	return c, nil
 }
+
+// ConsumerInfo is a consumer as shown to admins: never the key, only a short
+// fingerprint of its hash.
+type ConsumerInfo struct {
+	Consumer
+	KeyFingerprint string `json:"key_fingerprint"`
+}
+
+// Consumers lists all consumers with key fingerprints.
+func (s *Store) Consumers() []ConsumerInfo {
+	out := make([]ConsumerInfo, len(s.consumers))
+	for i, c := range s.consumers {
+		out[i] = ConsumerInfo{Consumer: c, KeyFingerprint: hex.EncodeToString(s.hashes[i])[:8]}
+	}
+	return out
+}

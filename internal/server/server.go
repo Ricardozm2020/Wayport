@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -32,6 +33,11 @@ type Server struct {
 	PublicURL string
 	Log       *slog.Logger
 	Now       func() time.Time
+	Version   string
+	// UI serves the embedded admin web UI under /ui/ when set.
+	UI http.Handler
+
+	started time.Time
 }
 
 // Handler returns the HTTP handler with all routes.
@@ -42,6 +48,7 @@ func (s *Server) Handler() http.Handler {
 	if s.Now == nil {
 		s.Now = time.Now
 	}
+	s.started = s.Now()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -57,7 +64,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /a2a/{id}/.well-known/agent-card.json", s.handleAgentCard)
 	mux.HandleFunc("POST /a2a/{id}", s.handleA2A)
 	// Admin
+	mux.HandleFunc("GET /admin/info", s.admin(s.handleInfo))
 	mux.HandleFunc("GET /admin/usage", s.admin(s.handleUsage))
+	mux.HandleFunc("GET /admin/usage/timeseries", s.admin(s.handleTimeseries))
+	mux.HandleFunc("GET /admin/calls", s.admin(s.handleRecentCalls))
+	mux.HandleFunc("GET /admin/capabilities", s.admin(s.handleAdminCapabilities))
+	mux.HandleFunc("GET /admin/consumers", s.admin(s.handleAdminConsumers))
+	// Web UI
+	if s.UI != nil {
+		mux.Handle("GET /ui/", http.StripPrefix("/ui", s.UI))
+		mux.Handle("GET /{$}", http.RedirectHandler("/ui/", http.StatusFound))
+	}
 	return mux
 }
 
@@ -316,14 +333,15 @@ func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 // ---- admin ----
 
 func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
-	window := 24 * time.Hour
-	if q := r.URL.Query().Get("since"); q != "" {
-		d, err := time.ParseDuration(q)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", "since must be a duration like 24h")
-			return
-		}
-		window = d
+	d, ok := s.window(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_request", "since must be a duration like 24h")
+		return
 	}
-	writeJSON(w, http.StatusOK, s.Usage.Summary(s.Now().Add(-window)))
+	writeJSON(w, http.StatusOK, s.Usage.Summary(s.Now().Add(-d)))
+}
+
+func sortStrings(v []string) []string {
+	sort.Strings(v)
+	return v
 }

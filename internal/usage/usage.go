@@ -39,6 +39,7 @@ type Stat struct {
 type Summary struct {
 	Since        time.Time `json:"since"`
 	TotalCalls   int       `json:"total_calls"`
+	Overall      Stat      `json:"overall"`
 	ByCapability []Stat    `json:"by_capability"`
 	ByConsumer   []Stat    `json:"by_consumer"`
 }
@@ -48,6 +49,8 @@ type Summary struct {
 type Store interface {
 	Add(Record)
 	Summary(since time.Time) Summary
+	Timeseries(since, until time.Time, bucket time.Duration) []Bucket
+	Recent(n int) []Record
 }
 
 // MemoryStore keeps the most recent records in a bounded slice.
@@ -88,9 +91,18 @@ func (m *MemoryStore) Summary(since time.Time) Summary {
 	return Summary{
 		Since:        since,
 		TotalCalls:   len(recs),
+		Overall:      overall(recs),
 		ByCapability: aggregate(recs, func(r Record) string { return r.Capability }),
 		ByConsumer:   aggregate(recs, func(r Record) string { return r.Consumer }),
 	}
+}
+
+func overall(recs []Record) Stat {
+	all := aggregate(recs, func(Record) string { return "all" })
+	if len(all) == 0 {
+		return Stat{Key: "all"}
+	}
+	return all[0]
 }
 
 func aggregate(recs []Record, key func(Record) string) []Stat {
@@ -125,5 +137,61 @@ func aggregate(recs []Record, key func(Record) string) []Stat {
 		}
 		return out[i].Key < out[j].Key
 	})
+	return out
+}
+
+// Bucket is one time slice of a usage time series.
+type Bucket struct {
+	Start  time.Time `json:"start"`
+	Calls  int       `json:"calls"`
+	Errors int       `json:"errors"`
+}
+
+// Timeseries returns calls and errors per bucket from since until until.
+func (m *MemoryStore) Timeseries(since, until time.Time, bucket time.Duration) []Bucket {
+	if bucket <= 0 {
+		bucket = time.Hour
+	}
+	start := since.Truncate(bucket)
+	n := int(until.Sub(start)/bucket) + 1
+	if n < 1 {
+		n = 1
+	}
+	if n > 10_000 {
+		n = 10_000
+	}
+	out := make([]Bucket, n)
+	for i := range out {
+		out[i].Start = start.Add(time.Duration(i) * bucket)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.records {
+		if r.Time.Before(since) || r.Time.After(until) {
+			continue
+		}
+		i := int(r.Time.Sub(start) / bucket)
+		if i < 0 || i >= n {
+			continue
+		}
+		out[i].Calls++
+		if !r.OK {
+			out[i].Errors++
+		}
+	}
+	return out
+}
+
+// Recent returns up to n most recent records, newest first.
+func (m *MemoryStore) Recent(n int) []Record {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if n <= 0 || n > len(m.records) {
+		n = len(m.records)
+	}
+	out := make([]Record, 0, n)
+	for i := len(m.records) - 1; i >= 0 && len(out) < n; i-- {
+		out = append(out, m.records[i])
+	}
 	return out
 }

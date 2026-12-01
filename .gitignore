@@ -4,5 +4,5 @@
 *.out
 coverage.*
 .env
-wayport.yaml
-!examples/wayport.yaml
+/wayport.yaml
+node_modules/
