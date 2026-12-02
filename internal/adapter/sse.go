@@ -15,8 +15,7 @@ type SSEEvent struct {
 // ReadSSE parses a server-sent event stream and calls fn for each event until
 // the stream ends or fn returns false.
 func ReadSSE(r io.Reader, fn func(SSEEvent) bool) error {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	reader := bufio.NewReader(r)
 	var ev SSEEvent
 	var data []string
 	flush := func() bool {
@@ -28,8 +27,12 @@ func ReadSSE(r io.Reader, fn func(SSEEvent) bool) error {
 		ev, data = SSEEvent{}, nil
 		return cont
 	}
-	for sc.Scan() {
-		line := sc.Text()
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return err
+		}
+		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 		switch {
 		case line == "":
 			if !flush() {
@@ -42,10 +45,9 @@ func ReadSSE(r io.Reader, fn func(SSEEvent) bool) error {
 		case strings.HasPrefix(line, "data:"):
 			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
 		}
+		if err == io.EOF {
+			flush()
+			return nil
+		}
 	}
-	if err := sc.Err(); err != nil {
-		return err
-	}
-	flush()
-	return nil
 }

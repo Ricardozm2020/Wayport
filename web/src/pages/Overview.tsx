@@ -30,7 +30,7 @@ export function Overview({ range, onAuthError }: { range: Range; onAuthError: ()
         <div className="card kpi">
           <div className="kpi-label">{t('totalCalls')}</div>
           <div className="kpi-value">{fmtInt(o.calls)}</div>
-          <div className="kpi-sub">{fmtInt(o.prompt_tokens + o.completion_tokens)} {t('tokens')}</div>
+          <div className="kpi-sub">{fmtInt(o.total_tokens)} {t('tokens')}</div>
         </div>
         <div className="card kpi">
           <div className="kpi-label">{t('errorRate')}</div>

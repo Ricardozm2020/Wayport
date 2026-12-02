@@ -114,3 +114,40 @@ func TestUpstreamError(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestAgentFinalMessagePreservesNewText(t *testing.T) {
+	for _, tc := range []struct{ name, final, want string }{
+		{"full answer", "blue", "blue"},
+		{"full answer with suffix", "blue\n", "blue\n"},
+		{"independent delta", " sky", "blue sky"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for _, event := range []map[string]string{{"event": "agent_message", "answer": "blue"}, {"event": "message", "answer": tc.final}, {"event": "message_end"}} {
+					data, err := json.Marshal(event)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					fmt.Fprintf(w, "data: %s\n\n", data)
+				}
+			}))
+			defer up.Close()
+			cp := catalog.Capability{ID: "chat", Adapter: "dify", Endpoint: up.URL}
+			stream, err := New().Stream(context.Background(), cp, adapter.Request{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var text string
+			for c := range stream {
+				if c.Err != nil {
+					t.Fatal(c.Err)
+				}
+				text += c.Delta
+			}
+			if text != tc.want {
+				t.Fatalf("got %q, want %q", text, tc.want)
+			}
+		})
+	}
+}

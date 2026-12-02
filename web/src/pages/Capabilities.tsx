@@ -41,7 +41,7 @@ export function Capabilities({ range, onAuthError }: { range: Range; onAuthError
                     <td className="num">{fmtInt(c.stats.calls)}</td>
                     <td className="num"><ErrorStatus rate={c.stats.error_rate} calls={c.stats.calls} /></td>
                     <td className="num">{fmtMs(c.stats.p95_latency_ms)}</td>
-                    <td className="num">{fmtCompact(c.stats.prompt_tokens + c.stats.completion_tokens)}</td>
+                    <td className="num">{fmtCompact(c.stats.total_tokens)}</td>
                   </tr>
                   {open === c.id && (
                     <tr className="detail">

@@ -33,7 +33,7 @@ func (s *Server) handleAgentCard(w http.ResponseWriter, r *http.Request) {
 		"description":        cp.Description,
 		"url":                base + "/a2a/" + cp.ID,
 		"version":            "0.1.0",
-		"capabilities":       map[string]bool{"streaming": true},
+		"capabilities":       map[string]bool{"streaming": false},
 		"defaultInputModes":  []string{"text/plain", "application/json"},
 		"defaultOutputModes": []string{"text/plain", "application/json"},
 		"securitySchemes": map[string]any{

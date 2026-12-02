@@ -60,6 +60,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/capabilities", s.handleListCapabilities)
 	mux.HandleFunc("GET /v1/capabilities/{id}", s.handleGetCapability)
 	mux.HandleFunc("POST /v1/capabilities/{id}/invoke", s.handleInvoke)
+	s.difyRoutes(mux)
 	// A2A
 	mux.HandleFunc("GET /a2a/{id}/.well-known/agent-card.json", s.handleAgentCard)
 	mux.HandleFunc("POST /a2a/{id}", s.handleA2A)
@@ -184,6 +185,7 @@ func (s *Server) run(ctx context.Context, c call, req adapter.Request) (*adapter
 	resp, err := a.Invoke(ctx, c.cap, req)
 	var u adapter.Usage
 	if resp != nil {
+		resp.Usage.TotalTokens = resp.Usage.Total()
 		u = resp.Usage
 	}
 	s.record(c, u, err)
@@ -192,35 +194,41 @@ func (s *Server) run(ctx context.Context, c call, req adapter.Request) (*adapter
 
 // stream invokes the capability in streaming mode. emit is called per delta;
 // usage is recorded when the stream ends.
-func (s *Server) stream(ctx context.Context, c call, req adapter.Request, emit func(string) error) (adapter.Usage, error) {
+func (s *Server) stream(ctx context.Context, c call, req adapter.Request, emit func(adapter.Chunk) error) (adapter.Response, error) {
 	a, err := s.Adapters.Get(c.cap.Adapter)
 	if err != nil {
 		s.record(c, adapter.Usage{}, err)
-		return adapter.Usage{}, err
+		return adapter.Response{}, err
 	}
 	ch, err := a.Stream(ctx, c.cap, req)
 	if err != nil {
 		s.record(c, adapter.Usage{}, err)
-		return adapter.Usage{}, err
+		return adapter.Response{}, err
 	}
-	var u adapter.Usage
-	var streamErr error
+	var result adapter.Response
 	for chunk := range ch {
-		if chunk.Err != nil {
-			streamErr = chunk.Err
-			continue
-		}
-		if chunk.Delta != "" && streamErr == nil {
-			if err := emit(chunk.Delta); err != nil {
-				streamErr = err
-			}
-		}
 		if chunk.Usage != nil {
-			u = *chunk.Usage
+			result.Usage = *chunk.Usage
+			result.Usage.TotalTokens = result.Usage.Total()
+		}
+		if chunk.SessionID != "" {
+			result.UpstreamSessionID = chunk.SessionID
+		}
+		if chunk.Outputs != nil {
+			result.Outputs = chunk.Outputs
+		}
+		if err = chunk.Err; err != nil {
+			break
+		}
+		if err = emit(chunk); err != nil {
+			break
 		}
 	}
-	s.record(c, u, streamErr)
-	return u, streamErr
+	if err == nil {
+		err = ctx.Err()
+	}
+	s.record(c, result.Usage, err)
+	return result, err
 }
 
 func sseHeaders(w http.ResponseWriter) (http.Flusher, bool) {
@@ -231,7 +239,6 @@ func sseHeaders(w http.ResponseWriter) (http.Flusher, bool) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
 	return f, true
 }
 
@@ -320,14 +327,31 @@ func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 		f.Flush()
 		return nil
 	}
-	u, err := s.stream(r.Context(), c, body.Request, func(d string) error {
-		return send("delta", map[string]string{"text": d})
+	started := false
+	result, err := s.stream(r.Context(), c, body.Request, func(part adapter.Chunk) error {
+		if part.Delta == "" {
+			return nil
+		}
+		started = true
+		return send("delta", map[string]string{"text": part.Delta})
 	})
 	if err != nil {
+		if !started {
+			st, code := upstreamStatus(err)
+			writeError(w, st, code, err.Error())
+			return
+		}
 		_ = send("error", map[string]string{"message": err.Error()})
 		return
 	}
-	_ = send("done", map[string]any{"usage": u})
+	final := map[string]any{"usage": result.Usage}
+	if result.UpstreamSessionID != "" {
+		final["upstream_session_id"] = result.UpstreamSessionID
+	}
+	if result.Outputs != nil {
+		final["outputs"] = result.Outputs
+	}
+	_ = send("done", final)
 }
 
 // ---- admin ----

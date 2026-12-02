@@ -31,7 +31,7 @@ export function Calls({ onAuthError }: { onAuthError: () => void }) {
                   {c.error && <div className="err-text" title={c.error}>{c.error}</div>}
                 </td>
                 <td className="num">{fmtMs(c.duration_ns / 1e6)}</td>
-                <td className="num">{fmtInt(c.usage.prompt_tokens + c.usage.completion_tokens)}</td>
+                <td className="num">{fmtInt(c.usage.total_tokens)}</td>
               </tr>
             ))}
           </tbody>

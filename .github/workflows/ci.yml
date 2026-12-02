@@ -29,6 +29,8 @@ jobs:
         run: go test -race -coverprofile=coverage.out ./...
       - name: build
         run: go build -o bin/wayport ./cmd/wayport
+      - name: gateway acceptance against an isolated Dify fixture
+        run: python3 scripts/acceptance.py --binary bin/wayport --out "$RUNNER_TEMP/wayport-acceptance"
 
   web:
     runs-on: ubuntu-latest

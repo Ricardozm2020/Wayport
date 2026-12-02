@@ -39,8 +39,17 @@ type Request struct {
 
 // Usage is what the upstream reported about resource use, when it reports it.
 type Usage struct {
+	TotalTokens      int `json:"total_tokens"`
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
+}
+
+// Total uses the reported total when the upstream omits the token breakdown.
+func (u Usage) Total() int {
+	if u.TotalTokens != 0 {
+		return u.TotalTokens
+	}
+	return u.PromptTokens + u.CompletionTokens
 }
 
 // Response is the normalized, non-streaming result.
@@ -55,10 +64,12 @@ type Response struct {
 
 // Chunk is one piece of a streamed response.
 type Chunk struct {
-	Delta string
-	Done  bool
-	Usage *Usage
-	Err   error
+	Delta     string
+	SessionID string
+	Outputs   map[string]any
+	Done      bool
+	Usage     *Usage
+	Err       error
 }
 
 // Adapter invokes one kind of upstream agent.
@@ -134,9 +145,9 @@ func StreamFromInvoke(ctx context.Context, a Adapter, cp catalog.Capability, req
 		return nil, err
 	}
 	ch := make(chan Chunk, 2)
-	ch <- Chunk{Delta: resp.Text}
+	ch <- Chunk{Delta: resp.Text, SessionID: resp.UpstreamSessionID}
 	u := resp.Usage
-	ch <- Chunk{Done: true, Usage: &u}
+	ch <- Chunk{Done: true, Usage: &u, Outputs: resp.Outputs}
 	close(ch)
 	return ch, nil
 }

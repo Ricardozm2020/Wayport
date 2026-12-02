@@ -43,11 +43,14 @@ type chatResponse struct {
 }
 
 type workflowResponse struct {
-	Data struct {
-		Status  string         `json:"status"`
-		Outputs map[string]any `json:"outputs"`
-		Error   string         `json:"error"`
-	} `json:"data"`
+	Data workflowResult `json:"data"`
+}
+
+type workflowResult struct {
+	TotalTokens int            `json:"total_tokens"`
+	Status      string         `json:"status"`
+	Outputs     map[string]any `json:"outputs"`
+	Error       string         `json:"error"`
 }
 
 func mode(cp catalog.Capability) string {
@@ -131,17 +134,7 @@ func (a *Adapter) Invoke(ctx context.Context, cp catalog.Capability, req adapter
 		if err := json.NewDecoder(resp.Body).Decode(&wr); err != nil {
 			return nil, fmt.Errorf("dify: decode workflow response: %w", err)
 		}
-		if wr.Data.Status != "" && wr.Data.Status != "succeeded" {
-			return nil, fmt.Errorf("dify: workflow %s: %s", wr.Data.Status, wr.Data.Error)
-		}
-		text := ""
-		if t, ok := wr.Data.Outputs["text"].(string); ok {
-			text = t
-		} else if len(wr.Data.Outputs) > 0 {
-			b, _ := json.Marshal(wr.Data.Outputs)
-			text = string(b)
-		}
-		return &adapter.Response{Text: text, Outputs: wr.Data.Outputs}, nil
+		return wr.Data.response()
 	}
 	var cr chatResponse
 	if err := json.NewDecoder(resp.Body).Decode(&cr); err != nil {
@@ -150,11 +143,35 @@ func (a *Adapter) Invoke(ctx context.Context, cp catalog.Capability, req adapter
 	return &adapter.Response{Text: cr.Answer, UpstreamSessionID: cr.ConversationID, Usage: cr.Metadata.Usage}, nil
 }
 
-// Stream implements adapter.Adapter for chat and completion apps.
-func (a *Adapter) Stream(ctx context.Context, cp catalog.Capability, req adapter.Request) (<-chan adapter.Chunk, error) {
-	if mode(cp) == "workflow" {
-		return adapter.StreamFromInvoke(ctx, a, cp, req)
+func (w workflowResult) response() (*adapter.Response, error) {
+	if w.Status != "succeeded" {
+		return nil, fmt.Errorf("dify: workflow %s: %s", w.Status, w.Error)
 	}
+	text, ok := w.Outputs["text"].(string)
+	if !ok && len(w.Outputs) > 0 {
+		b, err := json.Marshal(w.Outputs)
+		if err != nil {
+			return nil, err
+		}
+		text = string(b)
+	}
+	return &adapter.Response{Text: text, Outputs: w.Outputs, Usage: adapter.Usage{TotalTokens: w.TotalTokens}}, nil
+}
+
+type streamEvent struct {
+	Event          string    `json:"event"`
+	Answer         string    `json:"answer"`
+	Message        string    `json:"message"`
+	ConversationID string    `json:"conversation_id"`
+	Metadata       usageMeta `json:"metadata"`
+	Data           struct {
+		workflowResult
+		Text string `json:"text"`
+	} `json:"data"`
+}
+
+// Stream converts Dify events into the gateway's text, session and result fields.
+func (a *Adapter) Stream(ctx context.Context, cp catalog.Capability, req adapter.Request) (<-chan adapter.Chunk, error) {
 	hr, err := a.build(ctx, cp, req, "streaming")
 	if err != nil {
 		return nil, err
@@ -163,43 +180,72 @@ func (a *Adapter) Stream(ctx context.Context, cp catalog.Capability, req adapter
 	if err != nil {
 		return nil, err
 	}
+	workflow := mode(cp) == "workflow"
 	ch := make(chan adapter.Chunk)
 	go func() {
 		defer close(ch)
 		defer resp.Body.Close()
-		done := false
+		var done, workflowText bool
+		var agentText strings.Builder
 		err := adapter.ReadSSE(resp.Body, func(ev adapter.SSEEvent) bool {
-			var payload struct {
-				Event    string    `json:"event"`
-				Answer   string    `json:"answer"`
-				Message  string    `json:"message"`
-				Metadata usageMeta `json:"metadata"`
-			}
-			if json.Unmarshal([]byte(ev.Data), &payload) != nil {
+			if ev.Data == "" || ev.Data == "ping" {
 				return true
 			}
-			switch payload.Event {
-			case "message", "agent_message":
-				if payload.Answer != "" && !adapter.Send(ctx, ch, adapter.Chunk{Delta: payload.Answer}) {
-					done = true
-					return false
-				}
-			case "message_end":
-				u := payload.Metadata.Usage
-				adapter.Send(ctx, ch, adapter.Chunk{Done: true, Usage: &u})
-				done = true
-				return false
-			case "error":
-				adapter.Send(ctx, ch, adapter.Chunk{Err: fmt.Errorf("dify: %s", payload.Message)})
+			var e streamEvent
+			if err := json.Unmarshal([]byte(ev.Data), &e); err != nil {
+				adapter.Send(ctx, ch, adapter.Chunk{Err: fmt.Errorf("dify: invalid stream event: %w", err)})
 				done = true
 				return false
 			}
-			return true
+			c := adapter.Chunk{SessionID: e.ConversationID}
+			switch e.Event {
+			case "agent_message":
+				c.Delta = e.Answer
+				agentText.WriteString(c.Delta)
+			case "message":
+				// Agent apps finish with the whole answer after sending deltas.
+				c.Delta = strings.TrimPrefix(e.Answer, agentText.String())
+				agentText.Reset()
+			case "text_chunk":
+				if workflow {
+					c.Delta = e.Data.Text
+					workflowText = workflowText || c.Delta != ""
+				}
+			case "message_end":
+				if !workflow {
+					c.Done = true
+					c.Usage = &e.Metadata.Usage
+				}
+			case "workflow_finished":
+				if workflow {
+					result, err := e.Data.response()
+					if err != nil {
+						c.Err = err
+					} else {
+						c.Done = true
+						c.Outputs = result.Outputs
+						c.Usage = &result.Usage
+						if !workflowText {
+							c.Delta = result.Text
+						}
+					}
+				}
+			case "error":
+				c.Err = fmt.Errorf("dify: %s", e.Message)
+			}
+			done = c.Done || c.Err != nil
+			if c.Delta != "" || c.SessionID != "" || done {
+				if !adapter.Send(ctx, ch, c) {
+					return false
+				}
+			}
+			return !done
 		})
-		if err != nil {
+		if !done && ctx.Err() == nil {
+			if err == nil {
+				err = io.ErrUnexpectedEOF
+			}
 			adapter.Send(ctx, ch, adapter.Chunk{Err: err})
-		} else if !done {
-			adapter.Send(ctx, ch, adapter.Chunk{Done: true})
 		}
 	}()
 	return ch, nil

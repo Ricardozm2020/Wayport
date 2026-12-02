@@ -7,6 +7,7 @@ export type Stat = {
   error_rate: number
   avg_latency_ms: number
   p95_latency_ms: number
+  total_tokens: number
   prompt_tokens: number
   completion_tokens: number
 }
@@ -44,7 +45,7 @@ export type Call = {
   duration_ns: number
   ok: boolean
   error?: string
-  usage: { prompt_tokens: number; completion_tokens: number }
+  usage: { total_tokens: number; prompt_tokens: number; completion_tokens: number }
 }
 
 export type Summary = {

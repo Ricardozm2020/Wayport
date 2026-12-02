@@ -25,6 +25,7 @@ type Record struct {
 
 // Stat aggregates calls for one key (a capability or a consumer).
 type Stat struct {
+	TotalTokens      int     `json:"total_tokens"`
 	Key              string  `json:"key"`
 	Calls            int     `json:"calls"`
 	Errors           int     `json:"errors"`
@@ -72,6 +73,7 @@ func NewMemoryStore(max int) *MemoryStore {
 func (m *MemoryStore) Add(r Record) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	r.Usage.TotalTokens = r.Usage.Total()
 	m.records = append(m.records, r)
 	if len(m.records) > m.max {
 		m.records = m.records[len(m.records)-m.max:]
@@ -122,6 +124,7 @@ func aggregate(recs []Record, key func(Record) string) []Stat {
 			ms := float64(r.Duration) / float64(time.Millisecond)
 			lat = append(lat, ms)
 			sum += ms
+			st.TotalTokens += r.Usage.Total()
 			st.PromptTokens += r.Usage.PromptTokens
 			st.CompletionTokens += r.Usage.CompletionTokens
 		}
