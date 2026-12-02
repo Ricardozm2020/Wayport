@@ -1,0 +1,22 @@
+# Start beside the existing HTTPS reverse proxy. DIFY_API_BASE includes /v1.
+listen: "127.0.0.1:8181"
+admin_key_env: WAYPORT_ADMIN_KEY
+capabilities:
+  - id: chat
+    name: Dify chat
+    adapter: dify
+    endpoint: ${DIFY_API_BASE}
+    options:
+      api_key_env: DIFY_CHAT_KEY
+  - id: workflow
+    name: Dify workflow
+    adapter: dify
+    endpoint: ${DIFY_API_BASE}
+    options:
+      mode: workflow
+      api_key_env: DIFY_WORKFLOW_KEY
+consumers:
+  - id: first-client
+    name: First migrated client
+    key_env: WAYPORT_CLIENT_KEY
+    capabilities: [chat, workflow]

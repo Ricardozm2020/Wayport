@@ -25,7 +25,7 @@
 
 ## 💡 Why Wayport
 
-- 🔌 **One API for every agent**: call any capability through an OpenAI-compatible endpoint (`model` = capability id), a native REST API with structured inputs, or A2A. Existing OpenAI SDK code works unchanged.
+- 🔌 **One API for every agent**: call any capability through an OpenAI-compatible endpoint (`model` = capability id) or the native REST API with structured inputs. A2A agent cards support discovery. Existing OpenAI SDK code works unchanged.
 - 🧩 **Adapters, not rewrites**: Dify chat, agent and workflow apps work out of the box. In-house agents that speak JSON over HTTP, with or without SSE streaming, plug in through field mapping in the config file, no code needed.
 - 📚 **A capability catalog**: every agent has a name, owner, tags and input schema, and gets an A2A agent card, so people and other agents can find out what is available.
 - 🔑 **Keys and quotas per consumer**: each app or team gets its own key, an allow list of capabilities and a rate limit. Keys are stored as hashes, and capabilities a consumer may not call simply don't exist for it.
@@ -124,6 +124,8 @@ Every call is authenticated, checked against the consumer's allow list and rate 
 
 ### Northbound APIs
 
+Existing Dify Service API clients can migrate one app at a time by changing their base URL to `/dify/{capability}/v1` and using a Wayport consumer key. The native entry point forwards chat, workflow runs, app information and parameters, message history, suggested questions and chat cancellation. [Linux deployment and acceptance guide (Chinese)](docs/zh-CN/dify-release.md).
+
 | API | Endpoint | Notes |
 |---|---|---|
 | OpenAI-compatible | `POST /v1/chat/completions`, `GET /v1/models` | `model` = capability id; streaming supported; conversation id in the `X-Wayport-Session` header |
@@ -144,7 +146,7 @@ Every call is authenticated, checked against the consumer's allow list and rate 
 ## 🤔 Wayport and other gateways
 
 - **LLM gateways** such as LiteLLM, New API or Higress route **models**. You can disguise a Dify app as a "model", but agents are not models: they keep conversations, take structured inputs, run long tasks and return files and structured outputs. Wayport treats agents as agents, and does not route models. If your agents need a model gateway, run one next to Wayport.
-- **MCP and agent gateways** such as agentgateway proxy agents that **already** speak MCP or A2A. Wayport adapts the ones that don't yet, and can sit behind such a gateway.
+- **MCP and agent gateways** such as agentgateway proxy agents that **already** speak MCP with A2A discovery through agent cards. Wayport adapts the ones that don't yet, and can sit behind such a gateway.
 
 ## 🗺️ Roadmap
 

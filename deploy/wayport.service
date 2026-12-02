@@ -1,0 +1,13 @@
+[Unit]
+Description=Wayport agent gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/wayport/wayport.env
+ExecStart=/opt/wayport/wayport -config /etc/wayport/wayport.yaml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

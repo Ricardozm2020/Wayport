@@ -25,7 +25,7 @@
 
 ## 💡 为什么是 Wayport
 
-- 🔌 **所有 Agent 一套接口**：任何能力都可以通过 OpenAI 兼容接口（`model` 填能力 ID）、支持结构化输入的原生 REST 接口或 A2A 调用。现有的 OpenAI SDK 代码不用改。
+- 🔌 **所有 Agent 一套接口**：任何能力都可以通过 OpenAI 兼容接口（`model` 填能力 ID）、支持结构化输入的原生 REST 接口调用，A2A 提供能力发现。现有的 OpenAI SDK 代码不用改。
 - 🧩 **用适配器接入，不用改造**：Dify 的对话、Agent、工作流应用开箱即用。用 JSON over HTTP（可带 SSE 流式）的自研 Agent，在配置文件里做字段映射就能接入，不用写代码。
 - 📚 **能力目录**：每个 Agent 都有名称、负责人、标签和输入 schema，并自动生成 A2A Agent Card，人和其他 Agent 都能查到有哪些能力可用。
 - 🔑 **按调用方管理 Key 和配额**：每个应用或团队有自己的 Key、可调用能力白名单和限流。Key 只存哈希；不在白名单里的能力，对它来说就是不存在。
@@ -123,6 +123,8 @@ flowchart LR
 每次调用都会经过鉴权、白名单和限流检查，由该能力的适配器转换协议，并且无论成功失败都会记入用量。架构细节和适配器写法见 [docs/zh-CN/architecture.md](docs/zh-CN/architecture.md)。
 
 ### 对外接口
+
+现有 Dify 客户端可按应用迁移：基础地址使用 `/dify/{能力ID}/v1`，凭证使用 Wayport 调用方密钥。兼容入口覆盖对话、工作流、应用信息与参数、消息历史、推荐追问和停止生成。[Linux 部署、验包与切换](docs/zh-CN/dify-release.md)。
 
 | 接口 | 地址 | 说明 |
 |---|---|---|

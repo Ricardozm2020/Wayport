@@ -91,15 +91,16 @@ func run(cfgPath string, demoMode bool, listen string, log *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	drained := make(chan error, 1)
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = httpSrv.Shutdown(shutdown)
+		drained <- httpSrv.Shutdown(shutdown)
 	}()
 	log.Info("wayport listening", "addr", cfg.Listen, "capabilities", len(cat.List()), "version", version)
 	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
-	return nil
+	return <-drained
 }
