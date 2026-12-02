@@ -14,6 +14,7 @@ import (
 type chatRequest struct {
 	Model    string            `json:"model"`
 	Messages []adapter.Message `json:"messages"`
+	Inputs   map[string]any    `json:"inputs,omitempty"`
 	Stream   bool              `json:"stream"`
 	User     string            `json:"user"`
 }
@@ -34,7 +35,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	var body chatRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	decoder.UseNumber()
+	if err := decoder.Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "body must be JSON: "+err.Error())
 		return
 	}
@@ -50,7 +53,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if user == "" {
 		user = consumer.ID
 	}
-	req := adapter.Request{Messages: body.Messages, SessionID: r.Header.Get(SessionHeader), User: user}
+	req := adapter.Request{Messages: body.Messages, Inputs: body.Inputs, SessionID: r.Header.Get(SessionHeader), User: user}
 	c := call{consumer: consumer, cap: cp, api: "openai", start: s.Now()}
 	id := fmt.Sprintf("chatcmpl-%d", c.start.UnixNano())
 	created := c.start.Unix()

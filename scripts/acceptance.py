@@ -275,6 +275,12 @@ consumers:
                    [{"capability":r["capability"],"ok":r["ok"],"tokens":r["usage"]["total_tokens"]} for r in native])
         st=json.loads(self.request("/admin/usage",key=self.admin)[2])["overall"]
         self.check("admin totals match fixture",st["calls"]==10 and st["total_tokens"]==137,st)
+        fields = {"ledger_id": 9007199254740993, "region": "sample"}
+        for path, body in [("/v1/chat/completions", {"model": "flow", "messages": []}),
+                           ("/v1/capabilities/flow/invoke", {})]:
+            status, _, _ = self.request(path, encode({**body, "inputs": fields}))
+            self.check("structured inputs reach workflow intact via " + path,
+                       status == 200 and self.up.trace[-1]["request"]["inputs"] == fields)
 
 
 def main():

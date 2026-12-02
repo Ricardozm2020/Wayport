@@ -292,7 +292,9 @@ type invokeRequest struct {
 
 func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 	var body invokeRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	decoder.UseNumber()
+	if err := decoder.Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "body must be JSON: "+err.Error())
 		return
 	}
