@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Ricardozm2020/wayport/internal/adapter/dify"
 	"github.com/Ricardozm2020/wayport/internal/catalog"
 	"github.com/Ricardozm2020/wayport/internal/keys"
 	"github.com/Ricardozm2020/wayport/internal/usage"
@@ -37,6 +38,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
 
 type adminCapability struct {
 	catalog.Capability
+	DifyMode   string     `json:"dify_mode,omitempty"`
 	Endpoint   string     `json:"endpoint"`
 	OptionKeys []string   `json:"option_keys"`
 	Stats      usage.Stat `json:"stats"`
@@ -60,7 +62,12 @@ func (s *Server) handleAdminCapabilities(w http.ResponseWriter, r *http.Request)
 		}
 		st := stats[cp.ID]
 		st.Key = cp.ID
-		out = append(out, adminCapability{Capability: cp, Endpoint: cp.Endpoint, OptionKeys: sortStrings(keys), Stats: st})
+		row := adminCapability{Capability: cp, Endpoint: cp.Endpoint, OptionKeys: sortStrings(keys), Stats: st}
+		registered, _ := s.Adapters.Get(cp.Adapter)
+		if _, ok := registered.(*dify.Adapter); ok {
+			row.DifyMode = dify.Mode(cp)
+		}
+		out = append(out, row)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": out})
 }

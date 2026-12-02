@@ -21,7 +21,7 @@
 **Wayport** 是一个开源的 **Agent 能力网关**。一个团队里，Agent 往往到处都是：几个 Dify 应用、一套自研的智能体引擎、一个用某个 Agent SDK 写的服务，每个都有自己的接口、鉴权和会话方式。Wayport 给它们装上同一个大门：每个 Agent 登记一次，成为一项**能力**；开发者用同一把 Key、同一种方式调用所有能力；管理者在一个地方看到谁在调用什么、调用多少、效果如何。
 
 > [!NOTE]
-> Wayport 还在早期阶段。Dify 和 HTTP/SSE 适配器、OpenAI 兼容接口和 REST 接口、API Key、用量统计和只读管理界面已经可用；A2A 调用和持久化是下一步。欢迎 Star 关注进展，或者提 issue 分享想法。
+> Wayport 还在早期阶段。Dify 和 HTTP/SSE 适配器、OpenAI 兼容接口和 REST 接口、API Key、用量统计和带协议测试的管理界面已经可用；A2A 调用和持久化是下一步。欢迎 Star 关注进展，或者提 issue 分享想法。
 
 ## 💡 为什么是 Wayport
 
@@ -59,6 +59,10 @@ cp examples/wayport.yaml wayport.yaml      # 在这里描述你的 Agent 和调�
 export WAYPORT_DEMO_KEY=demo WAYPORT_ADMIN_KEY=admin
 make build && ./bin/wayport -config wayport.yaml
 ```
+
+在 `/ui/` 登录后，打开侧栏的「协议测试」，或点击能力目录中任一能力的「测试」。输入 Wayport 调用方密钥，选择协议和操作，再点「发送请求」。OpenAI 模型列表、REST 能力详情和 A2A Agent Card 都在网关本机返回。Dify 操作会访问配置的上游。应用若有结构化入参，请填写 `inputs`；OpenAI SDK 可通过 `extra_body={"inputs": ...}` 传给 Wayport。勾选「流式响应」可逐条查看 SSE。
+
+要演练对话、工作流和流式响应，可在仓库根目录运行 `python3 scripts/playground_lab.py --binary ./bin/wayport`。脚本启动一个独立的本机 Wayport 和模拟 Dify，打印界面地址及两份临时密钥文件的位置。按 Ctrl+C 关闭。
 
 配置里的一项能力长这样：
 
@@ -132,7 +136,7 @@ flowchart LR
 | 原生 REST | `GET /v1/capabilities[/{id}]`、`POST /v1/capabilities/{id}/invoke` | 支持 `messages`、结构化 `inputs`、`session_id`、`stream` |
 | A2A | `GET /a2a/{id}/.well-known/agent-card.json` | 目前提供 Agent Card；`message/send`、`message/stream` 计划中 |
 | 管理接口 | `/admin/usage`、`/admin/usage/timeseries`、`/admin/capabilities`、`/admin/consumers`、`/admin/calls` | 需要管理员密钥 |
-| 管理界面 | `/ui/` | 总览、能力目录、调用方、最近调用 |
+| 管理界面 | `/ui/` | 总览、能力目录、协议测试、调用方、最近调用 |
 
 ### 适配器
 
@@ -155,7 +159,7 @@ flowchart LR
 - [x] OpenAI 兼容接口和 REST 接口，支持流式
 - [x] 调用方 API Key、按能力授权、限流
 - [x] 按能力和调用方的用量统计
-- [x] 管理界面（只读）和演示模式
+- [x] 管理界面、协议测试和演示模式
 - [ ] A2A 适配器和 A2A 任务接口
 - [ ] SQLite / Postgres 持久化，网关侧会话映射
 - [ ] 在界面里编辑能力和 Key

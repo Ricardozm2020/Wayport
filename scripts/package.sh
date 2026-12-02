@@ -11,7 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/$name"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -buildvcs=false \
   -ldflags "-s -w -buildid= -X main.version=$version" -o "$tmp/$name/wayport" ./cmd/wayport
-cp deploy/wayport.service deploy/wayport.yaml deploy/wayport.env.example docs/zh-CN/dify-release.md scripts/acceptance.py LICENSE "$tmp/$name/"
+cp deploy/wayport.service deploy/wayport.yaml deploy/wayport.env.example docs/zh-CN/dify-release.md scripts/acceptance.py scripts/playground_lab.py LICENSE "$tmp/$name/"
 python3 - "$tmp/$name" "dist/$name.tar.gz" <<'PY'
 import gzip, hashlib, io, pathlib, sys, tarfile
 src, archive = map(pathlib.Path, sys.argv[1:])

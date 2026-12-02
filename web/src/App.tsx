@@ -1,24 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AuthError, get, getKey, setKey, type Info } from './api'
 import { detectLang, LangContext, useT, type Key, type Lang } from './i18n'
-import { IconCalls, IconCaps, IconConsumers, IconMoon, IconOverview, IconSun, Logo } from './icons'
+import { IconCalls, IconCaps, IconConsumers, IconMoon, IconPlay, IconOverview, IconSun, Logo } from './icons'
 import { Overview } from './pages/Overview'
 import { Capabilities } from './pages/Capabilities'
 import { Consumers } from './pages/Consumers'
+import { Playground } from './pages/Playground'
 import { Calls } from './pages/Calls'
 
 export type Range = '1h' | '24h' | '168h'
-type Page = 'overview' | 'capabilities' | 'consumers' | 'calls'
+type Page = 'overview' | 'capabilities' | 'consumers' | 'calls' | 'playground'
 const pages: { id: Page; label: Key; icon: () => JSX.Element }[] = [
   { id: 'overview', label: 'overview', icon: IconOverview },
   { id: 'capabilities', label: 'capabilities', icon: IconCaps },
+  { id: 'playground', label: 'playground', icon: IconPlay },
   { id: 'consumers', label: 'consumers', icon: IconConsumers },
   { id: 'calls', label: 'calls', icon: IconCalls },
 ]
 
-function pageFromHash(): Page {
-  const h = location.hash.replace(/^#\/?/, '') as Page
-  return pages.some((p) => p.id === h) ? h : 'overview'
+function routeFromHash() {
+  const [path, search] = location.hash.replace(/^#\/?/, '').split('?')
+  return { page: pages.find((p) => p.id === path)?.id ?? 'overview', capability: new URLSearchParams(search).get('capability') }
 }
 
 function initialTheme(): 'light' | 'dark' {
@@ -95,10 +97,10 @@ function Shell(props: {
   lang: Lang; setLang: (l: Lang) => void; onSignOut: () => void; onAuthError: () => void
 }) {
   const t = useT()
-  const [page, setPage] = useState<Page>(pageFromHash)
+  const [{ page, capability }, setRoute] = useState(routeFromHash)
   const [range, setRange] = useState<Range>('24h')
   useEffect(() => {
-    const on = () => setPage(pageFromHash())
+    const on = () => setRoute(routeFromHash())
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
   }, [])
@@ -122,7 +124,7 @@ function Shell(props: {
         <header className="topbar">
           <h1>{t(current.label)}</h1>
           <div className="topbar-tools">
-            {page !== 'calls' && (
+            {page !== 'calls' && page !== 'playground' && (
               <div className="seg" role="group" aria-label={t('range')}>
                 {(['1h', '24h', '168h'] as Range[]).map((r) => (
                   <button key={r} className={r === range ? 'on' : ''} onClick={() => setRange(r)}>
@@ -144,6 +146,7 @@ function Shell(props: {
           {page === 'overview' && <Overview range={range} onAuthError={props.onAuthError} />}
           {page === 'capabilities' && <Capabilities range={range} onAuthError={props.onAuthError} />}
           {page === 'consumers' && <Consumers range={range} onAuthError={props.onAuthError} />}
+          {page === 'playground' && <Playground key={capability} initialId={capability} onAuthError={props.onAuthError} />}
           {page === 'calls' && <Calls onAuthError={props.onAuthError} />}
         </div>
       </main>

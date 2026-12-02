@@ -53,7 +53,8 @@ type workflowResult struct {
 	Error       string         `json:"error"`
 }
 
-func mode(cp catalog.Capability) string {
+// Mode returns the configured Dify app mode, including its chat default.
+func Mode(cp catalog.Capability) string {
 	if m := cp.Options["mode"]; m != "" {
 		return m
 	}
@@ -71,7 +72,7 @@ func (a *Adapter) build(ctx context.Context, cp catalog.Capability, req adapter.
 	}
 	body := map[string]any{"inputs": inputs, "response_mode": responseMode, "user": user}
 	var path string
-	switch mode(cp) {
+	switch Mode(cp) {
 	case "chat":
 		path = "/chat-messages"
 		body["query"] = adapter.LastUserMessage(req.Messages)
@@ -88,7 +89,7 @@ func (a *Adapter) build(ctx context.Context, cp catalog.Capability, req adapter.
 	case "workflow":
 		path = "/workflows/run"
 	default:
-		return nil, fmt.Errorf("dify: unknown mode %q", mode(cp))
+		return nil, fmt.Errorf("dify: unknown mode %q", Mode(cp))
 	}
 	buf, err := json.Marshal(body)
 	if err != nil {
@@ -129,7 +130,7 @@ func (a *Adapter) Invoke(ctx context.Context, cp catalog.Capability, req adapter
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if mode(cp) == "workflow" {
+	if Mode(cp) == "workflow" {
 		var wr workflowResponse
 		if err := json.NewDecoder(resp.Body).Decode(&wr); err != nil {
 			return nil, fmt.Errorf("dify: decode workflow response: %w", err)
@@ -180,7 +181,7 @@ func (a *Adapter) Stream(ctx context.Context, cp catalog.Capability, req adapter
 	if err != nil {
 		return nil, err
 	}
-	workflow := mode(cp) == "workflow"
+	workflow := Mode(cp) == "workflow"
 	ch := make(chan adapter.Chunk)
 	go func() {
 		defer close(ch)

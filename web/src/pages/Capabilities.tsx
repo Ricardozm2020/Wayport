@@ -34,6 +34,8 @@ export function Capabilities({ range, onAuthError }: { range: Range; onAuthError
                     <td>
                       <div className="cell-title">{c.name || c.id}</div>
                       <div className="cell-sub mono">{c.id}</div>
+                      <a className="test-link" href={`#/playground?capability=${encodeURIComponent(c.id)}`}
+                        onClick={(e) => e.stopPropagation()}>{t('testCapability')}</a>
                     </td>
                     <td><span className="badge adapter">{c.adapter}</span></td>
                     <td>{c.owner ?? '–'}</td>

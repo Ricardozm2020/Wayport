@@ -7,6 +7,6 @@ export default defineConfig({
   base: '/ui/',
   build: { outDir: '../internal/webui/dist', emptyOutDir: true },
   server: {
-    proxy: { '/admin': 'http://localhost:8080', '/v1': 'http://localhost:8080' },
+    proxy: { '^/(admin|v1|dify|a2a)/': 'http://localhost:8080' },
   },
 })

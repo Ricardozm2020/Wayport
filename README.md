@@ -21,7 +21,7 @@
 **Wayport** is an open-source **agent capability gateway**. Teams end up with agents everywhere: a few Dify apps, an in-house agent engine, a service built on some agent SDK, each with its own API, auth and session model. Wayport puts one front door on all of them. Register each agent once as a **capability**; developers call every capability the same way with one key, and you get one place to see who calls what, how often and how well.
 
 > [!NOTE]
-> Wayport is at an early stage. The Dify and HTTP/SSE adapters, the OpenAI-compatible and REST APIs, API keys, usage stats and a read-only admin UI work today. A2A calls and persistence are next. Star the repo to follow along, or open an issue to share ideas.
+> Wayport is at an early stage. The Dify and HTTP/SSE adapters, the OpenAI-compatible and REST APIs, API keys, usage stats and an admin UI with protocol tests work today. A2A calls and persistence are next. Star the repo to follow along, or open an issue to share ideas.
 
 ## 💡 Why Wayport
 
@@ -59,6 +59,10 @@ cp examples/wayport.yaml wayport.yaml      # describe your agents and consumers
 export WAYPORT_DEMO_KEY=demo WAYPORT_ADMIN_KEY=admin
 make build && ./bin/wayport -config wayport.yaml
 ```
+
+Sign in at `/ui/` and open **Protocol tests**, or select **Test** next to a capability. Enter a Wayport consumer key, pick a protocol and operation, then select **Send request**. The OpenAI model list, REST capability details and the A2A Agent Card are served locally. Dify operations contact the configured upstream. Set `inputs` for apps with structured parameters. OpenAI SDK clients can pass these using `extra_body={"inputs": ...}`. Select **Stream response (SSE)** to watch events arrive.
+
+To exercise chat, workflows and streaming in isolation, run `python3 scripts/playground_lab.py --binary ./bin/wayport` from the repository root. This starts a separate local Wayport and a synthetic Dify server. It prints the UI URL and paths to two temporary key files. Press Ctrl+C to stop.
 
 A capability in the config looks like this:
 
@@ -132,7 +136,7 @@ Existing Dify Service API clients can migrate one app at a time by changing thei
 | Native REST | `GET /v1/capabilities[/{id}]`, `POST /v1/capabilities/{id}/invoke` | `messages`, structured `inputs`, `session_id`, `stream` |
 | A2A | `GET /a2a/{id}/.well-known/agent-card.json` | agent cards today; `message/send` and `message/stream` planned |
 | Admin | `/admin/usage`, `/admin/usage/timeseries`, `/admin/capabilities`, `/admin/consumers`, `/admin/calls` | needs the admin key |
-| Admin UI | `/ui/` | overview, capability catalog, consumers, recent calls |
+| Admin UI | `/ui/` | overview, capability catalog, protocol tests, consumers, recent calls |
 
 ### Adapters
 
@@ -155,7 +159,7 @@ Existing Dify Service API clients can migrate one app at a time by changing thei
 - [x] OpenAI-compatible and REST APIs, streaming
 - [x] Consumer API keys, per-capability access, rate limits
 - [x] Usage stats per capability and per consumer
-- [x] Admin web UI (read-only) and demo mode
+- [x] Admin web UI, protocol tests and demo mode
 - [ ] A2A adapter and A2A task endpoint
 - [ ] SQLite / Postgres persistence and gateway-side session mapping
 - [ ] Editing capabilities and keys in the UI

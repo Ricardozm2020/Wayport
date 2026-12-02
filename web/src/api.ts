@@ -20,6 +20,7 @@ export type Capability = {
   tags?: string[]
   adapter: string
   endpoint: string
+  dify_mode?: string
   option_keys: string[]
   input_schema?: Record<string, unknown>
   stats: Stat

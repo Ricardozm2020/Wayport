@@ -45,7 +45,10 @@ class Fixture(BaseHTTPRequestHandler):
         raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         req = json.loads(raw) if raw else {}
         state = self.server
-        key = state.workflow_key if path.endswith("/workflows/run") or self.path.endswith("app=workflow") else state.chat_key
+        auth = self.headers.get("Authorization")
+        metadata = path in ("/v1/info", "/v1/parameters")
+        workflow_app = path.endswith("/workflows/run") or (metadata and auth == "Bearer " + state.workflow_key)
+        key = state.workflow_key if workflow_app else state.chat_key
         valid_key = self.headers.get("Authorization") == "Bearer " + key
         entry = dict(method=self.command, path=self.path, body_sha256=digest(raw),
                      app_key_matched=valid_key, trace_id=self.headers.get("X-Trace-Id"), trace_session=self.headers.get("X-Trace-Session-Id"), user=req.get("user"))
@@ -56,13 +59,14 @@ class Fixture(BaseHTTPRequestHandler):
         if not valid_key:
             status, body = 401, {"code": "unauthorized"}
         elif path == "/v1/info":
-            body = {"mode": "advanced-chat", "receipt": state.nonce}
+            body = {"mode": "workflow" if workflow_app else "advanced-chat", "receipt": state.nonce}
         elif path == "/v1/messages/" + state.nonce + "/suggested":
             body = {"data": ["next question"], "receipt": state.nonce}
         elif path == "/v1/chat-messages/" + state.nonce + "/stop":
             body = {"result":"success"}
         elif path == "/v1/parameters":
-            body = {"user_input_form": [], "receipt": state.nonce}
+            fields = [{"text-input": {"variable": "region", "required": True}}] if workflow_app else []
+            body = {"user_input_form": fields, "receipt": state.nonce}
         elif path == "/v1/messages":
             query = parse_qs(urlsplit(self.path).query)
             if query.get("conversation_id") == [state.nonce] and query.get("user") == [state.history_user]:
@@ -78,10 +82,12 @@ class Fixture(BaseHTTPRequestHandler):
         elif path in ("/v1/chat-messages", "/v1/workflows/run"):
             workflow = path.endswith("/workflows/run")
             flow = {"status": "succeeded", "outputs": {"text": "ready", "score": 7, "receipt": state.nonce}, "total_tokens": 39}
-            chat = {"answer": "hello", "conversation_id": state.nonce,
+            if "ledger_id" in req.get("inputs", {}):
+                flow["outputs"]["ledger_id"] = req["inputs"]["ledger_id"]
+            chat = {"answer": "hello", "conversation_id": state.nonce, "message_id": state.nonce, "task_id": state.nonce,
                     "metadata": {"usage": {"prompt_tokens": 2, "completion_tokens": 3}}}
             if req.get("response_mode") == "streaming":
-                ctype = "text/event-stream"
+                ctype = "Text/Event-Stream" if req.get("query") == "hold-stream" else "text/event-stream"
                 if workflow:
                     frames = [{"event": "workflow_started", "task_id": state.nonce},
                               {"event": "node_finished", "data": {"id": state.nonce}},
@@ -155,7 +161,7 @@ class Run:
 admin_key_env: WP_TEST_ADMIN
 capabilities:
   - {{id: chat, adapter: dify, endpoint: "{addr}", options: {{api_key_env: WP_TEST_CHAT}}}}
-  - {{id: flow, adapter: dify, endpoint: "{addr}", options: {{mode: workflow, api_key_env: WP_TEST_FLOW}}}}
+  - {{id: flow, adapter: dify, endpoint: "{addr}", input_schema: {{type: object, required: [region], properties: {{region: {{type: string}}}}}}, options: {{mode: workflow, api_key_env: WP_TEST_FLOW}}}}
   - {{id: hidden, adapter: dify, endpoint: "{addr}", options: {{api_key_env: WP_TEST_CHAT}}}}
 consumers:
   - {{id: sample, key_env: WP_TEST_CONSUMER, capabilities: [chat, flow]}}
@@ -164,13 +170,17 @@ consumers:
                 self.limited = secrets.token_hex(20)
                 env = {**os.environ, "WP_TEST_ADMIN": self.admin, "WP_TEST_CONSUMER": self.consumer,
                        "WP_TEST_CHAT": self.up.chat_key, "WP_TEST_FLOW": self.up.workflow_key, "WP_TEST_LIMITED": self.limited}
+                # Fail before launching or making a request if another local service owns this port.
+                with socket.socket() as probe:
+                    probe.bind(("127.0.0.1", self.port))
                 proc = subprocess.Popen([str(self.binary), "-config", str(cfg)], env=env, stdout=log, stderr=log)
                 try:
                     deadline = time.monotonic() + 12
                     while time.monotonic() < deadline:
                         require(proc.poll() is None, "gateway exited, see gateway.log")
                         try:
-                            self.request("/healthz")
+                            status, _, body = self.request("/healthz", key="")
+                            require(status == 200 and json.loads(body) == {"status": "ok"}, "unexpected health response")
                             break
                         except OSError:
                             time.sleep(.05)
@@ -227,7 +237,11 @@ consumers:
         params = urlencode({"user": user})
         self.native("/dify/chat/v1/info")
         self.native("/dify/chat/v1/parameters?" + params)
-        self.native("/dify/flow/v1/parameters?app=workflow")
+        params_flow = json.loads(self.native("/dify/flow/v1/parameters"))
+        self.check("workflow key selects its own app parameters", params_flow["user_input_form"][0]["text-input"]["variable"] == "region")
+        _, _, catalog = self.request("/admin/capabilities", key=self.admin)
+        modes = {cap["id"]: cap.get("dify_mode") for cap in json.loads(catalog)["data"]}
+        self.check("playground distinguishes configured Dify app modes", modes == {"chat": "chat", "hidden": "chat", "flow": "workflow"})
         self.native("/dify/chat/v1/messages/" + self.nonce + "/suggested?" + params)
         self.native("/dify/chat/v1/chat-messages/" + self.nonce + "/stop", {"user":user})
         self.native("/dify/chat/v1/messages?" + urlencode({"conversation_id": self.nonce, "user": user, "limit": 20}))
